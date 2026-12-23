@@ -16,11 +16,11 @@ npm test
 ```
 
 CI runs the tests on Node 22, 24 and 26, then again against
-markdown-it 14.3.4, the oldest release the peer range allows. To run
+markdown-it 14.4.0, the oldest release the peer range allows. To run
 that check locally:
 
 ```bash
-npm install --no-save markdown-it@14.3.4 && npm test
+npm install --no-save markdown-it@14.4.0 && npm test
 ```
 
 Run `npm ci` afterward to put the pinned version back.
@@ -68,7 +68,7 @@ The plugin has no runtime dependencies, and that is a feature.
 markdown-it is a peer. Adding a dependency needs a strong reason;
 name what it pulls in, transitive packages included.
 
-The peer floors, 14.3.4 and 15.1.0, are the first releases in each
+The peer floors, 14.4.0 and 15.2.1, are the first releases in each
 line with every published security fix. A fix listed under Security
 in markdown-it's changelog counts, even before an advisory exists,
 so read the changelog, not just `npm audit`. A change to the peer range
