@@ -32,7 +32,7 @@ draws its report charts from Markdown tables this way.
 npm install markdown-it markdown-it-comment-blocks
 ```
 
-It needs Node 22 or later, and markdown-it 14.4.1 or 15.2.2 or later
+It needs Node 22 or later, and markdown-it 14.5.0 or 15.3.0 or later
 in either line. Those are the first releases with every published
 security fix; two of the fixed flaws are in parsing inline HTML,
 which this plugin needs turned on.
