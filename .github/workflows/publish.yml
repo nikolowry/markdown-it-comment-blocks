@@ -1,27 +1,48 @@
 #  =====================================================================
 #  Publish
 #  =====================================================================
-#  Publishing a GitHub release runs the tests, checks that the tag
-#  matches the version in package.json, and publishes that commit to
-#  npm with provenance, which links the package back to this run.
+#  The version bump is the release. Every push to main reads `version`
+#  from package.json. If that version is on npm and has a GitHub
+#  release, the run stops there. If not, it runs the tests, publishes
+#  the commit to npm with provenance, which links the package back to
+#  this run, and then creates the tag and the GitHub release.
 #
-#  npm trusts this file by name through trusted publishing, so no
-#  token is stored anywhere. GitHub hands the run a short-lived OIDC
-#  token, which is why the job needs id-token: write. Renaming this
-#  file breaks publishing until the trusted publisher on npmjs.com is
-#  renamed to match.
+#  Nobody tags by hand. The maintenance runs reach GitHub through a
+#  proxy that refuses tag pushes and release writes, so a release that
+#  waited for a tag waited for a person.
+#
+#  npm goes first because a publish can't be undone or repeated. The
+#  tag and the release come last, so a failed publish leaves nothing
+#  to clean up. Each of the two is skipped when its own work is
+#  already done, which lets the next push to main finish a run that
+#  failed halfway.
+#
+#  It all has to stay in this one file. A release made with
+#  GITHUB_TOKEN doesn't start other workflows, and npm trusts this
+#  file by name through trusted publishing, so no token is stored
+#  anywhere. GitHub hands the run a short-lived OIDC token, which is
+#  why the job needs id-token: write. Renaming this file breaks
+#  publishing until the trusted publisher on npmjs.com is renamed to
+#  match.
 #
 #  Actions are pinned to full commit SHAs.
 
 name: publish
 
 on:
-    release:
-        types: [published]
+    push:
+        branches: [main]
 
 permissions:
-    contents: read
+    #  Creates the tag and the release.
+    contents: write
+    #  Lets the run ask GitHub for the OIDC token npm checks.
     id-token: write
+
+#  Two pushes close together must not both try to publish one version.
+concurrency:
+    group: publish
+    cancel-in-progress: false
 
 jobs:
     publish:
@@ -31,6 +52,9 @@ jobs:
             #  actions/checkout v7.0.1
             - name: Check out
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  #  The tests have no use for the write token.
+                  persist-credentials: false
 
             #  actions/setup-node v7.2.0
             - name: Set up Node
@@ -45,16 +69,91 @@ jobs:
             - name: Show npm's version
               run: npm --version
 
+            #  A lookup that fails counts as "not out yet". The publish
+            #  or release step then fails in the open, where a skipped
+            #  release would have gone unseen.
+            #
+            #  The tag belongs on the commit npm has. That is this
+            #  commit, unless an earlier run published and then failed.
+            #  npm records the commit it was given as gitHead.
+            - name: See what is already out
+              id: out
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GH_REPO: ${{ github.repository }}
+              run: |
+                  name=$(node -p 'require("./package.json").name')
+                  version=$(node -p 'require("./package.json").version')
+                  spec="$name@$version"
+                  tag="v$version"
+
+                  on_npm=false
+                  released=false
+                  due=false
+                  commit=$GITHUB_SHA
+
+                  found=$(npm view "$spec" version 2> /dev/null || true)
+
+                  if [ "$found" = "$version" ]
+                  then
+                      on_npm=true
+                  fi
+
+                  if gh release view "$tag" > /dev/null 2>&1
+                  then
+                      released=true
+                  fi
+
+                  if [ "$on_npm" = true ]
+                  then
+                      commit=$(npm view "$spec" gitHead)
+                  fi
+
+                  if [ "$on_npm" = false ]
+                  then
+                      due=true
+                  fi
+
+                  if [ "$released" = false ]
+                  then
+                      due=true
+                  fi
+
+                  test -n "$commit"
+
+                  echo "$tag: on npm $on_npm, released $released"
+
+                  {
+                      echo "tag=$tag"
+                      echo "commit=$commit"
+                      echo "on_npm=$on_npm"
+                      echo "released=$released"
+                      echo "due=$due"
+                  } >> "$GITHUB_OUTPUT"
+
             - name: Install
+              if: steps.out.outputs.due == 'true'
               run: npm ci
 
             - name: Test
+              if: steps.out.outputs.due == 'true'
               run: npm test
 
-            - name: Check the tag matches package.json
-              run: >-
-                  test "v$(node -p 'require("./package.json").version')"
-                  = "$GITHUB_REF_NAME"
-
-            - name: Publish
+            - name: Publish to npm
+              if: steps.out.outputs.on_npm == 'false'
               run: npm publish --provenance
+
+            #  GitHub writes the notes from the titles of the pull
+            #  requests merged since the last release.
+            - name: Tag and release
+              if: steps.out.outputs.released == 'false'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GH_REPO: ${{ github.repository }}
+                  TAG: ${{ steps.out.outputs.tag }}
+                  COMMIT: ${{ steps.out.outputs.commit }}
+              run: >-
+                  gh release create "$TAG"
+                  --target "$COMMIT"
+                  --title "$TAG"
+                  --generate-notes
