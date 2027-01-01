@@ -115,14 +115,30 @@ reading level. A change in behavior also updates the README.
 
 ##  Releases
 
-Publishing a GitHub release runs `.github/workflows/publish.yml`,
-which tests the tagged commit and publishes it to npm with
-provenance. Bump `version` in `package.json` first; the workflow
-stops if the tag doesn't match. Never run `npm publish` by hand, and
-ask before you tag a release.
+The version bump is the release. On every push to `main`,
+`.github/workflows/publish.yml` reads `version` from `package.json`.
+If that version isn't on npm yet, the workflow runs the tests,
+publishes the commit to npm with provenance, then creates the
+`vX.Y.Z` tag and the GitHub release.
 
-A release runs the workflow as it stood at the tagged commit, so a
-fix to the workflow needs a new commit and a new tag.
+To release, push one commit to `main` that bumps `version` in
+`package.json` and `package-lock.json`, with the subject
+`chore(release): X.Y.Z`. Then check that the publish run passed,
+that npm shows the new version and that the release exists.
+
+Never run `npm publish`, push a tag or create a release by hand. The
+maintenance runs can't do the last two in any case; their GitHub
+access refuses tag pushes and release writes. A publish can't be
+taken back, so outside a maintenance run, ask before you change
+`version`.
+
+GitHub writes the release notes from the titles of the pull requests
+merged since the last release. A run can't edit them afterward, so a
+PR title must say what changed for users.
+
+If the publish run fails, fix the cause and push. Each step is
+skipped when its own work is already done, so the next push to
+`main` finishes the release.
 
 npm trusts `publish.yml` by name through trusted publishing, so no
 npm token is stored anywhere. Renaming the file breaks publishing
